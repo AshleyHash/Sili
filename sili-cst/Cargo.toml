@@ -1,0 +1,13 @@
+[package]
+name = "sili-cst"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+sili-lexer = { path = "../sili-lexer" }
+sili-source = { path = "../sili-source" }
+
+thiserror = { workspace = true }
+miette = { workspace = true, features = ["fancy"] }
+[lints]
+workspace = true
