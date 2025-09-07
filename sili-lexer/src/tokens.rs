@@ -2,7 +2,18 @@ use sili_source::{
     source::Source,
     span::{HasSpan, Span},
 };
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+#[macro_export]
+macro_rules! token {
+    ($kind:ident,$span:expr) => {{
+        use std::range::Range;
+
+        Token::new(
+            TokenKind::$kind,
+            Range::from($span.start..$span.start + $span.end),
+        )
+    }};
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Token {
     pub kind: TokenKind,
     pub span: Span,
@@ -17,7 +28,7 @@ impl Token {
     #[must_use]
     #[inline]
     pub fn value<'a>(&self, source: &'a Source) -> &'a str {
-        &source.content()[self.span.offset..self.span.offset + self.span.length]
+        &source.content()[self.span]
     }
 }
 impl HasSpan for Token {

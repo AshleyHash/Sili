@@ -1,14 +1,19 @@
 use std::{iter::Peekable, str::Chars};
 
-use sili_source::{source::Source, span::Span};
+use sili_source::source::Source;
 
-use crate::tokens::{Token, TokenKind};
+use crate::{
+    token,
+    tokens::{Token, TokenKind},
+};
+
 #[derive(Debug)]
-pub struct Lexer {
-    chars: Peekable<Chars<'static>>,
+pub struct Lexer<'lex> {
+    chars: Peekable<Chars<'lex>>,
+    source: &'lex Source,
     pos: usize,
 }
-impl Iterator for Lexer {
+impl Iterator for Lexer<'_> {
     type Item = Token;
     fn next(&mut self) -> Option<Self::Item> {
         self.chars
@@ -19,52 +24,54 @@ impl Iterator for Lexer {
                 '"' => self.string(),
                 '.' if self.chars.next_if_eq(&'.').is_some() => {
                     if self.chars.next_if_eq(&'=').is_some() {
-                        Token::new(TokenKind::RangeBoundless, Span::new(self.pos, 3))
+                        token!(RangeBoundless, self.pos..3)
                     } else {
-                        Token::new(TokenKind::Range, Span::new(self.pos, 2))
+                        token!(Range, self.pos..2)
                     }
                 }
-                '.' => Token::new(TokenKind::Point, Span::new(self.pos, 1)),
+                '.' => token!(Point, self.pos..1),
                 '=' if self.chars.next_if_eq(&'=').is_some() => {
-                    Token::new(TokenKind::Eq, Span::new(self.pos, 2))
+                    token!(Eq, self.pos..2)
                 }
-                '=' => Token::new(TokenKind::Assing, Span::new(self.pos, 1)),
+                '=' => token!(Assing, self.pos..1),
                 '+' if self.chars.next_if_eq(&'=').is_some() => {
-                    Token::new(TokenKind::AddEq, Span::new(self.pos, 2))
+                    token!(AddEq, self.pos..2)
                 }
-                '+' => Token::new(TokenKind::Add, Span::new(self.pos, 1)),
+                '+' => token!(Add, self.pos..1),
                 '-' if self.chars.next_if_eq(&'=').is_some() => {
-                    Token::new(TokenKind::SubEq, Span::new(self.pos, 2))
+                    token!(SubEq, self.pos..3)
                 }
-                '-' => Token::new(TokenKind::Sub, Span::new(self.pos, 1)),
+                '-' => token!(Sub, self.pos..1),
                 '*' if self.chars.next_if_eq(&'=').is_some() => {
-                    Token::new(TokenKind::MulEq, Span::new(self.pos, 2))
+                    token!(MulEq, self.pos..2)
                 }
-                '*' => Token::new(TokenKind::Mul, Span::new(self.pos, 1)),
+                '*' => token!(Mul, self.pos..1),
                 '/' if self.chars.next_if_eq(&'=').is_some() => {
-                    Token::new(TokenKind::DivEq, Span::new(self.pos, 2))
+                    token!(DivEq, self.pos..2)
                 }
-                '/' => Token::new(TokenKind::Div, Span::new(self.pos, 1)),
+                '/' => token!(Div, self.pos..1),
                 '%' if self.chars.next_if_eq(&'=').is_some() => {
-                    Token::new(TokenKind::RemainderEq, Span::new(self.pos, 2))
+                    token!(RemainderEq, self.pos..2)
                 }
-                '%' => Token::new(TokenKind::Remainder, Span::new(self.pos, 1)),
-                ' ' => Token::new(TokenKind::Whitespace, Span::new(self.pos, 1)),
-                '\n' => Token::new(TokenKind::EndLine, Span::new(self.pos, 1)),
-                '(' => Token::new(TokenKind::ParentOpen, Span::new(self.pos, 1)),
-                ')' => Token::new(TokenKind::ParentClose, Span::new(self.pos, 1)),
-                '[' => Token::new(TokenKind::BracketOpen, Span::new(self.pos, 1)),
-                ']' => Token::new(TokenKind::BracketClose, Span::new(self.pos, 1)),
-                '{' => Token::new(TokenKind::BraceOpen, Span::new(self.pos, 1)),
-                '}' => Token::new(TokenKind::BraceClose, Span::new(self.pos, 1)),
-                symbol => Token::new(TokenKind::Unknow, Span::new(self.pos, symbol.len_utf8())),
+                '%' => token!(Remainder, self.pos..1),
+                ' ' => token!(Whitespace, self.pos..1),
+                '\n' => token!(EndLine, self.pos..1),
+                '(' => token!(ParentOpen, self.pos..1),
+                ')' => token!(ParentClose, self.pos..1),
+                '[' => token!(BracketOpen, self.pos..1),
+                ']' => token!(BracketClose, self.pos..1),
+                '{' => token!(BraceOpen, self.pos..1),
+                '}' => token!(BraceClose, self.pos..1),
+                symbol => token!(Unknow, self.pos..symbol.len_utf8()),
             })
             .inspect(|token| {
-                self.pos += token.span.length;
+                self.pos = token.span.end;
+
+                //println!("{}", &self.source.content()[token.span]);
             })
     }
 }
-impl Lexer {
+impl<'lex> Lexer<'lex> {
     #[must_use]
     fn identify(&mut self) -> Token {
         let mut length = 1;
@@ -75,7 +82,7 @@ impl Lexer {
         {
             length += 1;
         }
-        Token::new(TokenKind::Identifier, Span::new(self.pos, length))
+        token!(Identifier, self.pos..length)
     }
     #[must_use]
     fn number(&mut self) -> Token {
@@ -87,7 +94,7 @@ impl Lexer {
         {
             length += 1;
         }
-        Token::new(TokenKind::Number, Span::new(self.pos, length))
+        token!(Number, self.pos..length)
     }
     #[must_use]
     fn string(&mut self) -> Token {
@@ -96,13 +103,14 @@ impl Lexer {
             length += c.len_utf8();
         }
         self.chars.next();
-        Token::new(TokenKind::String, Span::new(self.pos, length))
+        token!(String, self.pos..length)
     }
     #[must_use]
-    pub fn new(source: &'static Source) -> Self {
+    pub fn new(source: &'lex Source) -> Self {
         Self {
             chars: source.content().chars().peekable(),
             pos: 0,
+            source,
         }
     }
 }

@@ -7,7 +7,6 @@ edition = "2024"
 sili-lexer = { path = "../sili-lexer" }
 sili-source = { path = "../sili-source" }
 
-thiserror = { workspace = true }
-miette = { workspace = true, features = ["fancy"] }
+ariadne = { workspace = true}
 [lints]
 workspace = true

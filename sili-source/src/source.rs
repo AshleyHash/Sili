@@ -1,16 +1,21 @@
-use std::path::PathBuf;
-#[derive(Debug)]
+use ariadne::Cache;
+
+use crate::span::Spanned;
+
+#[derive(Debug, Hash, PartialEq, Eq)]
 pub struct Source {
     content: String,
-    path: PathBuf,
+    id: String,
 }
+
 impl Source {
     #[must_use]
     #[inline]
-    pub fn new(path: impl Into<PathBuf>, content: impl Into<String>) -> Self {
-        let path = path.into();
-        let content = content.into();
-        Self { content, path }
+    pub fn new(id: impl Into<String>, content: impl Into<String>) -> Self {
+        Self {
+            content: content.into(),
+            id: id.into(),
+        }
     }
     #[must_use]
     #[inline]
@@ -19,7 +24,7 @@ impl Source {
     }
     #[must_use]
     #[inline]
-    pub const fn path(&self) -> &PathBuf {
-        &self.path
+    pub fn id(&self) -> &str {
+        &self.id
     }
 }

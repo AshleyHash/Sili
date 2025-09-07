@@ -38,3 +38,9 @@ impl IsBinaryOperator for Token {
         )
     }
 }
+#[macro_export]
+macro_rules! convert_range {
+    ($range:expr) => {
+        $range.start..$range.end
+    };
+}

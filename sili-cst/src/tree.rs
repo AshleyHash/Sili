@@ -2,7 +2,7 @@ use std::{fmt::Debug, ops::Range};
 
 use crate::utils::ID;
 use sili_lexer::tokens::Token;
-use sili_source::span::{HasSpan, Span};
+use sili_source::span::{HasSpan, Span, SpanUtils};
 #[derive(Debug, Clone)]
 pub struct LiteralToken<D: Debug> {
     pub token: Token,
@@ -22,7 +22,9 @@ pub struct Binary {
 }
 impl HasSpan for Binary {
     fn span(&self) -> Span {
-        self.left.span() + self.op.span() + self.right.span()
+        self.left
+            .span()
+            .expand(&self.op.span().expand(&self.right.span()))
     }
 }
 #[derive(Debug)]

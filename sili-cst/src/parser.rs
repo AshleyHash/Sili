@@ -1,31 +1,31 @@
 use std::iter::Peekable;
 
+use ariadne::{Label, Report, ReportKind};
 use sili_lexer::{lexer::Lexer, tokens::TokenKind};
-use sili_source::source::Source;
+use sili_source::{
+    source::Source,
+    span::{HasSpan, Spanned},
+};
 
 use crate::{
-    arena::{Arena, ArenaVisitor},
-    diagnostics::{
-        Diagnostic,
-        errors::{Error, expected_but_found::ExpectedButFound},
-    },
+    arena::Arena,
+    convert_range,
     tree::{Binary, Expr, LiteralToken, Stmt},
-    utils::{EOF, EXPR, IsBinaryOperator, IsIdentifier},
+    utils::{EXPR, IsBinaryOperator, IsIdentifier},
 };
 #[derive(Debug)]
-pub struct Parser<E: Fn(&Error)> {
-    arena: Arena<E>,
-    lexer: Peekable<Lexer>,
+pub struct Parser<'parser> {
+    arena: Arena<'parser>,
+    lexer: Peekable<Lexer<'parser>>,
     actual_node_token: Option<LiteralToken<()>>,
-    // 'static becouse use miette source code context for diagnostic reporting
-    source: &'static Source,
+    source: &'parser Source,
 }
-impl<E: Fn(&Error)> Parser<E> {
+impl<'parser> Parser<'parser> {
     #[must_use]
     #[inline]
-    pub fn new(lexer: Lexer, source: &'static Source) -> Self {
+    pub fn new(lexer: Lexer<'parser>, source: &'parser Source) -> Self {
         let mut parser = Self {
-            arena: Arena::default(),
+            arena: Arena::new(),
             source,
             lexer: lexer.peekable(),
             actual_node_token: None,
@@ -35,29 +35,14 @@ impl<E: Fn(&Error)> Parser<E> {
     }
     #[must_use]
     #[inline]
-    pub fn new_with_arena_visitor(
-        lexer: Lexer,
-        source: &'static Source,
-        visitor: ArenaVisitor<E>,
-    ) -> Self {
-        let mut parser = Self {
-            arena: Arena::new(visitor),
-            source,
-            lexer: lexer.peekable(),
-            actual_node_token: None,
-        };
-        parser.next_node_token();
-        parser
-    }
-    #[must_use]
-    #[inline]
-    pub fn parse(lexer: Lexer, source: &'static Source) -> Arena<E> {
+    pub fn parse(lexer: Lexer<'parser>, source: &'parser Source) -> Arena<'parser> {
         Self::new(lexer, source).parse_all()
     }
     #[inline]
     fn next_node_token(&mut self) {
         let Some(token) = self.lexer.next() else {
             self.actual_node_token = None;
+
             return;
         };
         let mut boundless = Vec::new();
@@ -81,19 +66,18 @@ impl<E: Fn(&Error)> Parser<E> {
         if let Some(right) = self.expr() {
             Some(Expr::Binary(Box::new(Binary { left, op, right })))
         } else {
-            self.arena
-                .push_diagnostic(Diagnostic::Error(Error::ExpectadButFound(
-                    ExpectedButFound {
-                        found: EOF.into(),
-                        expected: EXPR.into(),
-                        name: self.source.path().to_string_lossy().into_owned(),
-                        at: op.token.span.into(),
-                        help: Some(format!(
-                            "insert after '{}' an '{EXPR}'",
-                            op.token.value(self.source)
-                        )),
-                    },
-                )));
+            self.arena.push_diagnostic(
+                Report::build(
+                    ReportKind::Error,
+                    (self.source.id(), convert_range!(op.span())),
+                )
+                .with_label(
+                    Label::new((self.source.id(), convert_range!(op.span()))).with_message(
+                        format!("Expected '{EXPR}' after: '{}'", op.token.value(self.source)),
+                    ),
+                )
+                .finish(),
+            );
             Some(Expr::Binary(Box::new(Binary {
                 op: op.clone(), // TODO: kill this '.clone()' in the 1.0.0
                 right: Expr::Diagnostic(LiteralToken {
@@ -121,19 +105,18 @@ impl<E: Fn(&Error)> Parser<E> {
             _ => {
                 let token = self.actual_node_token.take()?;
                 self.next_node_token();
-                self.arena
-                    .push_diagnostic(Diagnostic::Error(Error::ExpectadButFound(
-                        ExpectedButFound {
-                            found: token.token.value(self.source).into(),
-                            expected: EXPR.into(),
-                            name: self.source.path().to_string_lossy().into_owned(),
-                            at: token.token.span.into(),
-                            help: Some(format!(
-                                "replace '{}' with an '{EXPR}'",
-                                token.token.value(self.source)
-                            )),
-                        },
-                    )));
+                self.arena.push_diagnostic(
+                    Report::build(
+                        ReportKind::Error,
+                        (self.source.id(), convert_range!(token.span())),
+                    )
+                    .with_label(
+                        Label::new((self.source.id(), convert_range!(token.span()))).with_message(
+                            format!("Unexpected token '{:?}'", token.token.value(self.source)),
+                        ),
+                    )
+                    .finish(),
+                );
                 Expr::Diagnostic(LiteralToken {
                     token: token.token,
                     data: self.arena.last_id()..self.arena.last_id(),
@@ -152,7 +135,7 @@ impl<E: Fn(&Error)> Parser<E> {
 
     #[must_use]
     #[inline]
-    pub fn parse_all(mut self) -> Arena<E> {
+    pub fn parse_all(mut self) -> Arena<'parser> {
         while let Some(stmt) = self.stmt() {
             () = self.arena.push(stmt);
         }
@@ -165,12 +148,12 @@ impl<E: Fn(&Error)> Parser<E> {
     }
     #[must_use]
     #[inline]
-    pub const fn arena_ref(&self) -> &Arena<E> {
+    pub const fn arena_ref(&self) -> &Arena {
         &self.arena
     }
     #[must_use]
     #[inline]
-    pub fn arena_owned(self) -> Arena<E> {
+    pub fn arena_owned(self) -> Arena<'parser> {
         self.arena
     }
 }
