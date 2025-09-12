@@ -1,0 +1,26 @@
+isize = match build.arch.bits{
+    64 => i64,
+    32 => i32,
+}
+usize = match build.arch.bits{
+    64 => u64,
+    32 => u32,
+}
+fsize = match build.arch.bits{
+    64 => f64,
+    32 => f32,
+}
+
+i = i64 | i32
+u = u64 | u32
+f = f64 | f32
+
+number = i | u | f
+
+None = ()
+
+option[T] = T | None
+
+error = fmt
+
+result[T,E: error] = T | E

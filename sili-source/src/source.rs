@@ -1,6 +1,4 @@
-use ariadne::Cache;
-
-use crate::span::Spanned;
+use crate::span::HasSpan;
 
 #[derive(Debug, Hash, PartialEq, Eq)]
 pub struct Source {
@@ -21,6 +19,11 @@ impl Source {
     #[inline]
     pub fn content(&self) -> &str {
         &self.content
+    }
+    #[inline]
+    #[must_use]
+    pub fn value(&self, span: &impl HasSpan) -> impl AsRef<str> {
+        &self.content[span.span()]
     }
     #[must_use]
     #[inline]

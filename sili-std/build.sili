@@ -1,0 +1,7 @@
+build.type = .library
+build.name = std
+build.version = 0.1.0
+match build.arch.bits{
+    32 | 64=>{},
+    _ => panic("Unsupported architecture"),
+}

@@ -1,17 +1,16 @@
-use std::iter::Peekable;
+use std::{iter::Peekable, range::Range};
 
-use ariadne::{Label, Report, ReportKind};
 use sili_lexer::{lexer::Lexer, tokens::TokenKind};
 use sili_source::{
     source::Source,
-    span::{HasSpan, Spanned},
+    span::{HasSpan, SpanUtils},
 };
 
 use crate::{
     arena::Arena,
-    convert_range,
     tree::{Binary, Expr, LiteralToken, Stmt},
-    utils::{EXPR, IsBinaryOperator, IsIdentifier},
+    unclosed_block_error, unclosed_parent_error, unexpected_expected_error,
+    utils::{BRACE_CLOSE, COMMA, EOF, EXPR, IsBinaryOperator, IsIdentifier, PARENT_CLOSE},
 };
 #[derive(Debug)]
 pub struct Parser<'parser> {
@@ -23,10 +22,10 @@ pub struct Parser<'parser> {
 impl<'parser> Parser<'parser> {
     #[must_use]
     #[inline]
-    pub fn new(lexer: Lexer<'parser>, source: &'parser Source) -> Self {
+    pub fn new(lexer: Lexer<'parser>) -> Self {
         let mut parser = Self {
-            arena: Arena::new(),
-            source,
+            arena: Arena::default(),
+            source: lexer.source(),
             lexer: lexer.peekable(),
             actual_node_token: None,
         };
@@ -35,8 +34,8 @@ impl<'parser> Parser<'parser> {
     }
     #[must_use]
     #[inline]
-    pub fn parse(lexer: Lexer<'parser>, source: &'parser Source) -> Arena<'parser> {
-        Self::new(lexer, source).parse_all()
+    pub fn parse(lexer: Lexer<'parser>) -> Arena<'parser> {
+        Self::new(lexer).parse_all()
     }
     #[inline]
     fn next_node_token(&mut self) {
@@ -58,6 +57,107 @@ impl<'parser> Parser<'parser> {
             boundless,
         });
     }
+    fn tuple(&mut self) -> Option<Expr> {
+        let mut tuple = Vec::new();
+        let open = self.actual_node_token.take()?;
+        tuple.push(Expr::LiteralToken(open.clone()));
+        self.next_node_token();
+        let mut has_comma = false;
+        let mut start = true;
+        while let Some(expr) = self.expr() {
+            if !has_comma && !start {
+                self.arena.push_diagnostic(unexpected_expected_error!(
+                    self.source,
+                    &expr,
+                    self.source.value(&expr).as_ref(),
+                    COMMA
+                ));
+                tuple.push(Expr::Diagnostic(Range::from(
+                    self.arena.last_id()..self.arena.last_id(),
+                )));
+            }
+            tuple.push(expr);
+            has_comma = self
+                .actual_node_token
+                .as_ref()
+                .is_some_and(|lit| lit.token.kind == TokenKind::Comma);
+            if has_comma {
+                self.next_node_token();
+            }
+            if self
+                .actual_node_token
+                .as_ref()
+                .is_some_and(|lit| lit.token.kind == TokenKind::ParentClose)
+                && !has_comma
+            {
+                tuple.push(Expr::LiteralToken(self.actual_node_token.take()?));
+                self.next_node_token();
+                break;
+            }
+            if start {
+                start = false;
+            }
+        }
+        if let Some(last) = tuple.last() {
+            match last {
+                Expr::LiteralToken(token) if token.token.kind == TokenKind::ParentClose => {}
+                last => {
+                    self.arena
+                        .push_diagnostic(unclosed_parent_error!(self.source, &open, &last));
+                    tuple.push(Expr::Diagnostic(Range::from(
+                        self.arena.last_id()..self.arena.last_id(),
+                    )));
+                }
+            }
+        } else {
+            self.arena
+                .push_diagnostic(unclosed_block_error!(self.source, &open, &open));
+            tuple.push(Expr::Diagnostic(Range::from(
+                self.arena.last_id()..self.arena.last_id(),
+            )));
+        }
+        Some(Expr::Tuple(tuple))
+    }
+    fn block(&mut self) -> Option<Expr> {
+        let mut block = Vec::new();
+        let open = self.actual_node_token.take()?;
+        block.push(Stmt::Expr(Expr::LiteralToken(open.clone())));
+        self.next_node_token();
+        while let Some(stmt) = self.stmt() {
+            if self
+                .actual_node_token
+                .as_ref()
+                .is_some_and(|lit| lit.token.kind == TokenKind::BraceClose)
+            {
+                block.push(Stmt::Expr(Expr::LiteralToken(
+                    self.actual_node_token.take()?,
+                )));
+                self.next_node_token();
+                break;
+            }
+            block.push(stmt);
+        }
+        if let Some(last) = block.last() {
+            match last {
+                Stmt::Expr(Expr::LiteralToken(token))
+                    if token.token.kind == TokenKind::BraceClose => {}
+                last => {
+                    self.arena
+                        .push_diagnostic(unclosed_block_error!(self.source, &open, &last));
+                    block.push(Stmt::Expr(Expr::Diagnostic(Range::from(
+                        self.arena.last_id()..self.arena.last_id(),
+                    ))));
+                }
+            }
+        } else {
+            self.arena
+                .push_diagnostic(unclosed_block_error!(self.source, &open, &open));
+            block.push(Stmt::Expr(Expr::Diagnostic(Range::from(
+                self.arena.last_id()..self.arena.last_id(),
+            ))));
+        }
+        Some(Expr::Block(block))
+    }
     #[must_use]
     #[inline]
     fn binary_expr(&mut self, left: Expr) -> Option<Expr> {
@@ -66,27 +166,11 @@ impl<'parser> Parser<'parser> {
         if let Some(right) = self.expr() {
             Some(Expr::Binary(Box::new(Binary { left, op, right })))
         } else {
-            self.arena.push_diagnostic(
-                Report::build(
-                    ReportKind::Error,
-                    (self.source.id(), convert_range!(op.span())),
-                )
-                .with_label(
-                    Label::new((self.source.id(), convert_range!(op.span()))).with_message(
-                        format!("Expected '{EXPR}' after: '{}'", op.token.value(self.source)),
-                    ),
-                )
-                .finish(),
-            );
-            Some(Expr::Binary(Box::new(Binary {
-                op: op.clone(), // TODO: kill this '.clone()' in the 1.0.0
-                right: Expr::Diagnostic(LiteralToken {
-                    token: op.token,
-                    data: self.arena.last_id()..self.arena.last_id(),
-                    boundless: op.boundless,
-                }),
-                left,
-            })))
+            self.arena
+                .push_diagnostic(unexpected_expected_error!(self.source, &op, EOF, EXPR));
+            Some(Expr::Diagnostic(Range::from(
+                self.arena.last_id()..self.arena.last_id(),
+            )))
         }
     }
 
@@ -102,26 +186,19 @@ impl<'parser> Parser<'parser> {
                     boundless: token.boundless,
                 })
             }
+            TokenKind::BraceOpen => self.block()?,
+            TokenKind::ParentOpen => self.tuple()?,
+
             _ => {
                 let token = self.actual_node_token.take()?;
                 self.next_node_token();
-                self.arena.push_diagnostic(
-                    Report::build(
-                        ReportKind::Error,
-                        (self.source.id(), convert_range!(token.span())),
-                    )
-                    .with_label(
-                        Label::new((self.source.id(), convert_range!(token.span()))).with_message(
-                            format!("Unexpected token '{:?}'", token.token.value(self.source)),
-                        ),
-                    )
-                    .finish(),
-                );
-                Expr::Diagnostic(LiteralToken {
-                    token: token.token,
-                    data: self.arena.last_id()..self.arena.last_id(),
-                    boundless: token.boundless,
-                })
+                self.arena.push_diagnostic(unexpected_expected_error!(
+                    self.source,
+                    &token,
+                    self.source.value(&token).as_ref(),
+                    EXPR
+                ));
+                Expr::Diagnostic(Range::from(self.arena.last_id()..self.arena.last_id()))
             }
         };
         if let Some(op) = self.actual_node_token.as_ref()
@@ -148,7 +225,7 @@ impl<'parser> Parser<'parser> {
     }
     #[must_use]
     #[inline]
-    pub const fn arena_ref(&self) -> &Arena {
+    pub const fn arena_ref(&self) -> &Arena<'parser> {
         &self.arena
     }
     #[must_use]

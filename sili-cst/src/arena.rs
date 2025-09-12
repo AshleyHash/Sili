@@ -1,25 +1,15 @@
 use std::{fmt::Debug, ops};
 
 use ariadne::Report;
-use sili_source::span::Spanned;
 
 use crate::{tree::Stmt, utils::ID};
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct Arena<'arena> {
     nodes: Vec<Stmt>,
     diagnostics: Vec<Report<'arena, (&'arena str, ops::Range<usize>)>>,
 }
 
 impl<'arena> Arena<'arena> {
-    #[inline]
-    #[must_use]
-    pub const fn new() -> Self {
-        Self {
-            nodes: Vec::new(),
-            diagnostics: Vec::new(),
-        }
-    }
-
     #[inline]
     pub fn push(&mut self, stmt: Stmt) {
         self.nodes.push(stmt);

@@ -5,13 +5,16 @@ pub const EOF: &str = "End of code";
 pub const EXPR: &str = "Expression";
 pub const STMT: &str = "Statement";
 pub const NUMBER: &str = "Number";
+pub const BRACE_CLOSE: &str = "Brace close }";
+pub const PARENT_CLOSE: &str = "Parent close )";
+pub const COMMA: &str = "Comma ,";
 pub type ID = usize;
 pub trait IsKeyword {
     fn is_keyword(&self, source: &Source) -> bool;
 }
 impl IsKeyword for Token {
     fn is_keyword(&self, source: &Source) -> bool {
-        matches!(self.value(source), "mod")
+        matches!(source.value(self).as_ref(), "mod")
     }
 }
 
@@ -37,10 +40,4 @@ impl IsBinaryOperator for Token {
                 | TokenKind::Remainder
         )
     }
-}
-#[macro_export]
-macro_rules! convert_range {
-    ($range:expr) => {
-        $range.start..$range.end
-    };
 }

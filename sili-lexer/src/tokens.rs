@@ -1,7 +1,4 @@
-use sili_source::{
-    source::Source,
-    span::{HasSpan, Span},
-};
+use sili_source::span::{HasSpan, Span};
 #[macro_export]
 macro_rules! token {
     ($kind:ident,$span:expr) => {{
@@ -24,11 +21,6 @@ impl Token {
     #[inline]
     pub const fn new(kind: TokenKind, span: Span) -> Self {
         Self { kind, span }
-    }
-    #[must_use]
-    #[inline]
-    pub fn value<'a>(&self, source: &'a Source) -> &'a str {
-        &source.content()[self.span]
     }
 }
 impl HasSpan for Token {
@@ -68,6 +60,7 @@ pub enum TokenKind {
     Unknow,
     Whitespace,
     EndLine,
+    Comma,
     Comment,
     Point,
 }

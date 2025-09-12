@@ -1,8 +1,10 @@
-use std::{fmt::Debug, ops::Range};
+use std::fmt::Debug;
 
-use crate::utils::ID;
 use sili_lexer::tokens::Token;
 use sili_source::span::{HasSpan, Span, SpanUtils};
+pub trait HasComment: HasSpan {
+    fn comment(&self) -> LiteralToken<String>;
+}
 #[derive(Debug, Clone)]
 pub struct LiteralToken<D: Debug> {
     pub token: Token,
@@ -29,12 +31,15 @@ impl HasSpan for Binary {
 }
 #[derive(Debug)]
 pub enum Expr {
+    LiteralToken(LiteralToken<()>),
     LiteralString(LiteralToken<()>),
     LiteralInteger(LiteralToken<String>),
     LiteralDecimal(LiteralToken<String>),
     LiteralIdentifier(LiteralToken<()>),
-    Diagnostic(LiteralToken<Range<ID>>),
+    Diagnostic(Span),
     Binary(Box<Binary>),
+    Tuple(Vec<Expr>),
+    Block(Vec<Stmt>),
 }
 impl HasSpan for Expr {
     fn span(&self) -> Span {
@@ -42,14 +47,18 @@ impl HasSpan for Expr {
             Self::Diagnostic(di) => di.span(),
             Self::Binary(bi) => bi.span(),
             Self::LiteralInteger(lit) | Self::LiteralDecimal(lit) => lit.span(),
-            Self::LiteralIdentifier(lit) | Self::LiteralString(lit) => lit.span(),
+            Self::LiteralIdentifier(lit) | Self::LiteralString(lit) | Self::LiteralToken(lit) => {
+                lit.span()
+            }
+            Self::Tuple(pa) => pa.span(),
+            Self::Block(block) => block.span(),
         }
     }
 }
 #[derive(Debug)]
 pub enum Stmt {
     Expr(Expr),
-    Diagnostic(LiteralToken<Range<ID>>),
+    Diagnostic(Span),
 }
 impl HasSpan for Stmt {
     fn span(&self) -> Span {
